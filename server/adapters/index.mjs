@@ -1,13 +1,15 @@
 import { claudeAdapter } from './claude.mjs';
+import { codexAdapter } from './codex.mjs';
 
 /**
  * Registry of supported teammate CLI adapters.
- * Add new adapters (e.g. codex, opencode, cursor, gemini) by exporting an object
- * implementing { id, displayName, checkStatus, runTurn, formatResumeCommand, killChild }
+ * Add new adapters (e.g. opencode, cursor, gemini) by exporting an object
+ * implementing { id, displayName, checkStatus, runTurn, formatResumeCommand, shellToolName, killChild }
  * and registering it here.
  */
 const registry = new Map([
   [claudeAdapter.id, claudeAdapter],
+  [codexAdapter.id, codexAdapter],
 ]);
 
 export function listAdapters() {

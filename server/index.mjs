@@ -27,7 +27,7 @@ import {
 
 const serverInfo = {
   name: 'agent-team-bridge',
-  version: '1.2.0',
+  version: '1.3.0',
 };
 
 const mcpVersions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];

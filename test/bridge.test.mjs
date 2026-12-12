@@ -13,8 +13,10 @@ const serverEntry = join(repoRoot, 'server', 'index.mjs');
 const tempRoot = mkdtempSync(join(tmpdir(), 'agent-team-bridge-test-'));
 const workspaceDir = join(tempRoot, 'demo-repo');
 const mockClaudeJs = join(tempRoot, 'mock-claude.mjs');
+const mockCodexJs = join(tempRoot, 'mock-codex.mjs');
 const isWin = process.platform === 'win32';
 const mockLauncher = join(tempRoot, isWin ? 'mock-claude.cmd' : 'mock-claude.sh');
+const mockCodexLauncher = join(tempRoot, isWin ? 'mock-codex.cmd' : 'mock-codex.sh');
 
 try {
   mkdirSync(join(workspaceDir, 'src'), { recursive: true });
@@ -96,11 +98,59 @@ console.log(JSON.stringify({
     'utf8'
   );
 
+  writeFileSync(
+    mockCodexJs,
+    `import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+if (args.includes('--version')) {
+  console.log('codex-cli 0.177.1 (Mock)');
+  process.exit(0);
+}
+
+const stdin = readFileSync(0, 'utf8');
+const outIdx = args.indexOf('-o');
+const outFile = outIdx !== -1 ? args[outIdx + 1] : null;
+const sandboxIdx = args.indexOf('-s');
+const sandbox = sandboxIdx !== -1 ? args[sandboxIdx + 1] : null;
+const resumeIdx = args.indexOf('resume');
+const resumed = resumeIdx !== -1 ? args[resumeIdx + 1] : null;
+const threadId = resumed || 'codex-thread-777';
+
+if (stdin.includes('CODEX_EDIT_FILE')) {
+  writeFileSync(join(process.cwd(), 'src', 'codex-worker.ts'), 'export const worker = true;\\n', 'utf8');
+}
+
+const meta = {
+  sandbox,
+  resumed,
+  strippedOpenAiKey: process.env.OPENAI_API_KEY === undefined,
+  strippedWindowsApps: !(process.env.PATH || '').toLowerCase().includes('windowsapps'),
+  hasChatGptForced: args.some(a => a.includes('forced_login_method=chatgpt')),
+  hasMcpDisabled: args.some(a => a.includes('mcp_servers={}')),
+  hasIgnoreUserConfig: args.includes('--ignore-user-config'),
+  hasApprovalNever: args.some(a => a.includes('approval_policy=never')),
+};
+
+const finalText = 'CODEX_META=' + JSON.stringify(meta) + '\\n\\n### Handoff to antigravity\\n(1) Status: DONE';
+if (outFile) {
+  writeFileSync(outFile, finalText, 'utf8');
+}
+console.log(JSON.stringify({ type: 'thread.started', thread_id: threadId }));
+console.log(JSON.stringify({ type: 'turn.completed' }));
+`,
+    'utf8'
+  );
+
   if (isWin) {
     writeFileSync(mockLauncher, `@echo off\r\n"${process.execPath}" "${mockClaudeJs}" %*\r\n`, 'utf8');
+    writeFileSync(mockCodexLauncher, `@echo off\r\n"${process.execPath}" "${mockCodexJs}" %*\r\n`, 'utf8');
   } else {
     writeFileSync(mockLauncher, `#!/bin/sh\nexec "${process.execPath}" "${mockClaudeJs}" "$@"\n`, 'utf8');
+    writeFileSync(mockCodexLauncher, `#!/bin/sh\nexec "${process.execPath}" "${mockCodexJs}" "$@"\n`, 'utf8');
     chmodSync(mockLauncher, 0o755);
+    chmodSync(mockCodexLauncher, 0o755);
   }
 
   function startBridge(extraEnv = {}) {
@@ -109,6 +159,7 @@ console.log(JSON.stringify({
         ...process.env,
         CLAUDECODE: '1',
         ANTHROPIC_API_KEY: 'sk-should-be-stripped',
+        OPENAI_API_KEY: 'sk-openai-should-be-stripped',
         ...extraEnv,
       },
       stdio: ['pipe', 'pipe', 'inherit'],
@@ -151,7 +202,10 @@ console.log(JSON.stringify({
     return JSON.parse(match[1]);
   }
 
-  const client = startBridge({ AGENT_TEAM_CLAUDE_EXECUTABLE: mockLauncher });
+  const client = startBridge({
+    AGENT_TEAM_CLAUDE_EXECUTABLE: mockLauncher,
+    AGENT_TEAM_CODEX_EXECUTABLE: mockCodexLauncher,
+  });
 
   try {
     const init = await client.request('initialize', { protocolVersion: '2025-11-25' });
@@ -170,6 +224,7 @@ console.log(JSON.stringify({
     const statusRes = await client.request('tools/call', { name: 'team_status', arguments: {} });
     assert.ok(!statusRes.result.isError);
     assert.ok(statusRes.result.content[0].text.includes('Claude Code (`claude`):** Ready'));
+    assert.ok(statusRes.result.content[0].text.includes('OpenAI Codex (`codex`):** Ready'));
 
     const planRes = await client.request('tools/call', {
       name: 'team_init_plan',
@@ -279,9 +334,49 @@ console.log(JSON.stringify({
     assert.equal(badAdapter.result.isError, true);
     assert.ok(badAdapter.result.content[0].text.includes('Unsupported teammate adapter'));
 
-    // 6. Verify board.json persisted multi-agent sessions map & statuses
+    // 6. Test Codex adapter: assign task (workspace-write) -> resume message -> read-only review
+    const codexAssign = await client.request('tools/call', {
+      name: 'team_assign_task',
+      arguments: {
+        cwd: workspaceDir,
+        teammate: 'codex',
+        prompt: 'CODEX_EDIT_FILE now.',
+        mode: 'edit',
+        effort: 'medium',
+      },
+    });
+    assert.ok(!codexAssign.result.isError, codexAssign.result.content[0].text);
+    const codexAssignText = codexAssign.result.content[0].text;
+    const codexMeta1 = JSON.parse(/CODEX_META=(\{[^\n]+\})/.exec(codexAssignText)[1]);
+    assert.equal(codexMeta1.sandbox, 'workspace-write');
+    assert.equal(codexMeta1.resumed, null);
+    assert.equal(codexMeta1.strippedOpenAiKey, true);
+    assert.equal(codexMeta1.hasChatGptForced, true);
+    assert.equal(codexMeta1.hasMcpDisabled, true);
+    assert.equal(codexMeta1.hasIgnoreUserConfig, true);
+    assert.equal(codexMeta1.hasApprovalNever, true);
+    if (isWin) assert.equal(codexMeta1.strippedWindowsApps, true);
+    assert.ok(codexAssignText.includes('src/codex-worker.ts'), codexAssignText);
+
+    const codexMsg = await client.request('tools/call', {
+      name: 'team_send_message',
+      arguments: {
+        cwd: workspaceDir,
+        teammate: 'codex',
+        message: 'Great, now double-check exports in read-only discuss mode.',
+        mode: 'discuss',
+      },
+    });
+    assert.ok(!codexMsg.result.isError, codexMsg.result.content[0].text);
+    const codexMeta2 = JSON.parse(/CODEX_META=(\{[^\n]+\})/.exec(codexMsg.result.content[0].text)[1]);
+    assert.equal(codexMeta2.resumed, 'codex-thread-777');
+    assert.equal(codexMeta2.sandbox, 'read-only');
+    assert.ok(codexMsg.result.content[0].text.includes('Read-Only Git Tripwire:** `clean`'));
+
+    // 7. Verify board.json persisted multi-agent sessions map & statuses
     const board = JSON.parse(readFileSync(join(workspaceDir, '.ai-team', 'board.json'), 'utf8'));
     assert.equal(board.sessions.claude, 'session-multi-9001');
+    assert.equal(board.sessions.codex, 'codex-thread-777');
     assert.equal(board.tasks.find(t => t.id === 'T1').status, 'done');
     assert.equal(board.tasks.find(t => t.id === 'T2').status, 'done');
 

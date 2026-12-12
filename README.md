@@ -31,7 +31,8 @@ agent-team-bridge/
 │   ├── git-audit.mjs            # Git touchedFiles delta & SHA-256 read-only tripwire
 │   └── adapters/
 │       ├── index.mjs            # Teammate adapter registry
-│       └── claude.mjs           # Hardened Claude Code CLI adapter
+│       ├── claude.mjs           # Hardened Claude Code CLI adapter
+│       └── codex.mjs            # OpenAI Codex CLI (ChatGPT subscription) adapter
 ├── skills/agent-team/SKILL.md   # Multi-agent team workflow skill
 ├── rules/AGENTS.md              # Always-on team coordination rule
 ├── scripts/install-plugin.ps1   # Windows installer into ~/.gemini/config/plugins/
@@ -43,7 +44,7 @@ agent-team-bridge/
 | Adapter ID | Agent CLI | Status | Notes |
 | :--- | :--- | :--- | :--- |
 | `claude` | [Claude Code](https://code.claude.com/docs/en/overview) (`claude`) | **Implemented** | Native Windows `PowerShell` + POSIX sandbox support, `--settings` commit/push deny rules, `--effort`, `--max-budget-usd`, persistent `--resume`. |
-| `codex` | OpenAI Codex (`codex`) | **Planned** | Adapter slot ready in `server/adapters/index.mjs`. |
+| `codex` | [OpenAI Codex](https://github.com/openai/codex) (`codex`) | **Implemented** | Uses ChatGPT subscription (`forced_login_method="chatgpt"`), Windows `WindowsApps` sandbox PATH fix, `read-only` / `workspace-write` sandboxes, persistent `exec resume <thread_id>`. |
 | `opencode` | OpenCode (`opencode`) | **Planned** | Adapter slot ready in `server/adapters/index.mjs`. |
 | `cursor` / `gemini` | Cursor Agent / Gemini CLI | **Planned** | Adapter slot ready in `server/adapters/index.mjs`. |
 
@@ -89,7 +90,8 @@ npm test
 
 ## Environment Variables (Optional)
 - `AGENT_TEAM_CLAUDE_EXECUTABLE` — Override path to the `claude` CLI binary.
-- `AGENT_TEAM_ALLOW_API_KEY=1` — Keep `ANTHROPIC_API_KEY` instead of stripping it (by default it is stripped so Claude Code uses your subscription login).
+- `AGENT_TEAM_CODEX_EXECUTABLE` — Override path to the `codex` CLI binary.
+- `AGENT_TEAM_ALLOW_API_KEY=1` — Keep `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` instead of stripping them (by default API keys are stripped so CLIs use your Claude/ChatGPT subscription logins).
 - `AGENT_TEAM_TIMEOUT_MS` — Per-turn timeout in milliseconds (default: `540000` / 9 minutes).
 
 ## License
