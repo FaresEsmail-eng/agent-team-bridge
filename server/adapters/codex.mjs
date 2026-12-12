@@ -205,6 +205,67 @@ function extractAgentMessage(event) {
   return null;
 }
 
+function discoverCodexModels() {
+  const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
+  let configuredModel = null;
+  try {
+    const cfgPath = join(codexHome, 'config.toml');
+    if (existsSync(cfgPath)) {
+      const m = readFileSync(cfgPath, 'utf8').match(/^\s*model\s*=\s*"([^"]+)"/m);
+      if (m) configuredModel = m[1];
+    }
+  } catch {
+    // Non-fatal.
+  }
+
+  const discovered = [];
+  const seen = new Set();
+  const addModel = (id, label) => {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    discovered.push({ id, label: label || id });
+  };
+
+  // Read Codex's live local models_cache.json (populated by Codex CLI / Desktop).
+  const cacheCandidates = [
+    join(codexHome, 'models_cache.json'),
+    join(codexHome, 'models_cache.codex_work_desktop.json'),
+  ];
+  for (const cachePath of cacheCandidates) {
+    if (!existsSync(cachePath)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(cachePath, 'utf8'));
+      const list = Array.isArray(parsed?.models) ? parsed.models : [];
+      // Pin configured default first if present in cache.
+      if (configuredModel) {
+        const match = list.find(m => m?.slug === configuredModel);
+        if (match) {
+          addModel(match.slug, `${match.display_name || match.slug} (default)`);
+        }
+      }
+      for (const m of list) {
+        if (!m?.slug) continue;
+        if (m.visibility && m.visibility !== 'list') continue;
+        const label = m.display_name ? `${m.display_name} (${m.slug})` : m.slug;
+        addModel(m.slug, m.slug === configuredModel ? `${m.display_name || m.slug} (default)` : label);
+      }
+      if (discovered.length > 0) break;
+    } catch {
+      // Try next cache file.
+    }
+  }
+
+  if (configuredModel) {
+    addModel(configuredModel, `${configuredModel} (default)`);
+  }
+  if (discovered.length === 0) {
+    for (const fallback of ['gpt-5.4', 'gpt-5.3-codex', 'o3']) {
+      addModel(fallback, fallback);
+    }
+  }
+  return discovered;
+}
+
 export const codexAdapter = {
   id: 'codex',
   displayName: 'OpenAI Codex',
@@ -221,7 +282,6 @@ export const codexAdapter = {
   checkStatus() {
     const resolved = resolveCodexCommand();
     let version = null;
-    let configuredModel = null;
     if (resolved.found) {
       try {
         const spec = spawnSpecForResolved(resolved, ['--version']);
@@ -237,24 +297,6 @@ export const codexAdapter = {
       } catch {
         version = null;
       }
-      try {
-        const cfgPath = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml');
-        if (existsSync(cfgPath)) {
-          const m = readFileSync(cfgPath, 'utf8').match(/^\s*model\s*=\s*"([^"]+)"/m);
-          if (m) configuredModel = m[1];
-        }
-      } catch {
-        // Non-fatal.
-      }
-    }
-    const models = [];
-    if (configuredModel) {
-      models.push({ id: configuredModel, label: `${configuredModel} (default)` });
-    }
-    for (const fallback of ['gpt-5.4', 'gpt-5.3-codex', 'o3']) {
-      if (!models.some(x => x.id === fallback)) {
-        models.push({ id: fallback, label: fallback });
-      }
     }
     return {
       id: 'codex',
@@ -264,7 +306,7 @@ export const codexAdapter = {
       version,
       shellTool: this.shellToolName(),
       installHint: this.installHint,
-      models,
+      models: resolved.found ? discoverCodexModels() : [],
     };
   },
 

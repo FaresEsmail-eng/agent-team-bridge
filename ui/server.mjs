@@ -1,8 +1,10 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { transcriptPath } from '../server/board.mjs';
 import {
   BRIDGE_VERSION,
   cancelRunningJob,
@@ -29,6 +31,7 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
 };
 
 function loadPrefs() {
@@ -48,7 +51,7 @@ function loadPrefs() {
 
 function recordRecentWorkspace(cwd, disablePrefs = false) {
   const prefs = loadPrefs();
-  const next = [cwd, ...prefs.recentWorkspaces.filter(p => p.toLowerCase() !== cwd.toLowerCase())].slice(0, 12);
+  const next = [cwd, ...prefs.recentWorkspaces.filter(p => p.toLowerCase() !== cwd.toLowerCase())].slice(0, 15);
   if (!disablePrefs) {
     try {
       writeFileSync(PREFS_PATH, JSON.stringify({ recentWorkspaces: next }, null, 2) + '\n', 'utf8');
@@ -102,7 +105,126 @@ function serveStatic(reqPath, res) {
   res.end(readFileSync(fullPath));
 }
 
-export function createControlCenterServer({ defaultCwd = process.cwd(), preferDefaultCwd = false, disablePrefs = false } = {}) {
+function browseNativeFolder(initialPath = '') {
+  return new Promise((resolvePromise, rejectPromise) => {
+    if (process.platform === 'win32') {
+      const safeInit = initialPath && existsSync(initialPath) ? initialPath.replace(/'/g, "''") : '';
+      const script = [
+        'Add-Type -AssemblyName System.Windows.Forms',
+        '$form = New-Object System.Windows.Forms.Form',
+        '$form.TopMost = $true',
+        '$form.StartPosition = "Manual"',
+        '$form.Location = New-Object System.Drawing.Point(-2000, -2000)',
+        '$form.ShowInTaskbar = $false',
+        '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
+        '$dlg.Description = "Select Project Folder for Agent Team Bridge"',
+        '$dlg.UseDescriptionForTitle = $true',
+        '$dlg.ShowNewFolderButton = $true',
+        safeInit ? `$dlg.SelectedPath = '${safeInit}'` : '',
+        '$form.Show()',
+        '$form.Activate()',
+        '$result = $dlg.ShowDialog($form)',
+        '$form.Close()',
+        'if ($result -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }',
+      ]
+        .filter(Boolean)
+        .join('; ');
+
+      const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', d => {
+        stdout += d;
+      });
+      child.stderr.on('data', d => {
+        stderr += d;
+      });
+      child.on('error', err => rejectPromise(err));
+      child.on('close', code => {
+        const picked = stdout.trim();
+        if (code !== 0 && !picked && stderr.trim()) {
+          rejectPromise(new Error(stderr.trim()));
+          return;
+        }
+        resolvePromise({ cancelled: !picked, path: picked || null });
+      });
+      return;
+    }
+
+    if (process.platform === 'darwin') {
+      const child = spawn('osascript', ['-e', 'POSIX path of (choose folder with prompt "Select Project Folder")'], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', d => {
+        stdout += d;
+      });
+      child.on('error', err => rejectPromise(err));
+      child.on('close', () => {
+        const picked = stdout.trim();
+        resolvePromise({ cancelled: !picked, path: picked || null });
+      });
+      return;
+    }
+
+    const child = spawn('zenity', ['--file-selection', '--directory', '--title=Select Project Folder'], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', d => {
+      stdout += d;
+    });
+    child.on('error', () => resolvePromise({ cancelled: true, path: null }));
+    child.on('close', () => {
+      const picked = stdout.trim();
+      resolvePromise({ cancelled: !picked, path: picked || null });
+    });
+  });
+}
+
+function readWorkspaceFilePreview(cwd, relFile) {
+  const root = validateWorkspace(cwd);
+  if (typeof relFile !== 'string' || !relFile.trim() || relFile.includes('\0')) {
+    throw new Error('Invalid file path.');
+  }
+  const full = resolve(root, relFile);
+  const rootPrefix = root.endsWith('\\') || root.endsWith('/') ? root : `${root}${process.platform === 'win32' ? '\\' : '/'}`;
+  if (full.toLowerCase() !== root.toLowerCase() && !full.toLowerCase().startsWith(rootPrefix.toLowerCase())) {
+    throw new Error('File path must be inside the workspace.');
+  }
+  if (!existsSync(full) || !statSync(full).isFile()) {
+    throw new Error(`File not found: ${relFile}`);
+  }
+  const buf = readFileSync(full);
+  const sample = buf.subarray(0, Math.min(buf.length, 4096));
+  if (sample.includes(0)) {
+    return { path: relFile, binary: true, size: buf.length, content: '[Binary file preview not supported]' };
+  }
+  const maxBytes = 100_000;
+  const truncated = buf.length > maxBytes;
+  const text = buf.subarray(0, maxBytes).toString('utf8');
+  return {
+    path: relFile,
+    binary: false,
+    size: buf.length,
+    truncated,
+    content: truncated ? `${text}\n\n... [truncated at 100 KB]` : text,
+  };
+}
+
+export function createControlCenterServer({
+  defaultCwd = process.cwd(),
+  preferDefaultCwd = false,
+  disablePrefs = false,
+  allowShutdown = false,
+} = {}) {
   const sseClients = new Set();
 
   function broadcast(eventName, data) {
@@ -130,7 +252,7 @@ export function createControlCenterServer({ defaultCwd = process.cwd(), preferDe
       const method = req.method || 'GET';
 
       if (method === 'GET' && path === '/api/health') {
-        sendJson(res, 200, { ok: true, version: BRIDGE_VERSION });
+        sendJson(res, 200, { ok: true, version: BRIDGE_VERSION, allowShutdown });
         return;
       }
 
@@ -140,7 +262,9 @@ export function createControlCenterServer({ defaultCwd = process.cwd(), preferDe
           'Cache-Control': 'no-cache',
           Connection: 'keep-alive',
         });
-        res.write(`event: hello\ndata: ${JSON.stringify({ version: BRIDGE_VERSION, runningJobs: listRunningJobs() })}\n\n`);
+        res.write(
+          `event: hello\ndata: ${JSON.stringify({ version: BRIDGE_VERSION, runningJobs: listRunningJobs() })}\n\n`
+        );
         sseClients.add(res);
         const keepAlive = setInterval(() => {
           try {
@@ -167,13 +291,57 @@ export function createControlCenterServer({ defaultCwd = process.cwd(), preferDe
       if (method === 'GET' && path === '/api/recent') {
         const prefs = loadPrefs();
         const fallback = existsSync(defaultCwd) ? resolve(defaultCwd) : homedir();
-        const resolvedDefault = preferDefaultCwd && existsSync(defaultCwd)
-          ? resolve(defaultCwd)
-          : prefs.recentWorkspaces[0] || fallback;
+        const resolvedDefault =
+          preferDefaultCwd && existsSync(defaultCwd)
+            ? resolve(defaultCwd)
+            : prefs.recentWorkspaces[0] || fallback;
         sendJson(res, 200, {
           defaultCwd: resolvedDefault,
           recentWorkspaces: prefs.recentWorkspaces,
         });
+        return;
+      }
+
+      if (method === 'POST' && path === '/api/browse-folder') {
+        const body = await readJsonBody(req);
+        const result = await browseNativeFolder(body.initialPath || '');
+        sendJson(res, 200, result);
+        return;
+      }
+
+      if (method === 'POST' && path === '/api/open-explorer') {
+        const body = await readJsonBody(req);
+        const cwd = validateWorkspace(body.cwd);
+        if (process.platform === 'win32') {
+          spawn('explorer.exe', [cwd], { detached: true, stdio: 'ignore' }).unref();
+        } else if (process.platform === 'darwin') {
+          spawn('open', [cwd], { detached: true, stdio: 'ignore' }).unref();
+        } else {
+          spawn('xdg-open', [cwd], { detached: true, stdio: 'ignore' }).unref();
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (method === 'POST' && path === '/api/open-terminal') {
+        const body = await readJsonBody(req);
+        const cwd = validateWorkspace(body.cwd);
+        if (process.platform === 'win32') {
+          spawn('cmd.exe', ['/c', 'start', 'powershell.exe', '-NoExit', '-Command', `Set-Location -LiteralPath '${cwd.replace(/'/g, "''")}'`], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+          }).unref();
+        }
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (method === 'GET' && path === '/api/file-preview') {
+        const cwdParam = url.searchParams.get('cwd') || '';
+        const fileParam = url.searchParams.get('file') || '';
+        const preview = readWorkspaceFilePreview(cwdParam, fileParam);
+        sendJson(res, 200, preview);
         return;
       }
 
@@ -208,10 +376,26 @@ export function createControlCenterServer({ defaultCwd = process.cwd(), preferDe
         return;
       }
 
+      if (method === 'POST' && path === '/api/clear-transcript') {
+        const body = await readJsonBody(req);
+        const cwd = validateWorkspace(body.cwd);
+        const tp = transcriptPath(cwd);
+        if (existsSync(tp)) {
+          writeFileSync(
+            tp,
+            '# Agent Team Transcript\n\nLive log of task assignments, teammate handoffs, and peer code reviews.\n\n---\n\n',
+            'utf8'
+          );
+        }
+        engineEvents.emit('transcript:updated', { cwd });
+        sendJson(res, 200, getWorkspaceState(cwd));
+        return;
+      }
+
       if (method === 'POST' && path === '/api/run-task') {
         const body = await readJsonBody(req);
         const cwd = validateWorkspace(body.cwd);
-        recordRecentWorkspace(cwd);
+        recordRecentWorkspace(cwd, disablePrefs);
         void handleTeamAssignTask({ ...body, cwd }).catch(err => {
           broadcast('action:error', { cwd, action: 'run-task', message: err?.message || String(err) });
         });
@@ -222,7 +406,7 @@ export function createControlCenterServer({ defaultCwd = process.cwd(), preferDe
       if (method === 'POST' && path === '/api/message') {
         const body = await readJsonBody(req);
         const cwd = validateWorkspace(body.cwd);
-        recordRecentWorkspace(cwd);
+        recordRecentWorkspace(cwd, disablePrefs);
         void handleTeamSendMessage({ ...body, cwd }).catch(err => {
           broadcast('action:error', { cwd, action: 'message', message: err?.message || String(err) });
         });
@@ -233,7 +417,7 @@ export function createControlCenterServer({ defaultCwd = process.cwd(), preferDe
       if (method === 'POST' && path === '/api/review') {
         const body = await readJsonBody(req);
         const cwd = validateWorkspace(body.cwd);
-        recordRecentWorkspace(cwd);
+        recordRecentWorkspace(cwd, disablePrefs);
         void handleTeamReview({ ...body, cwd }).catch(err => {
           broadcast('action:error', { cwd, action: 'review', message: err?.message || String(err) });
         });
@@ -246,6 +430,19 @@ export function createControlCenterServer({ defaultCwd = process.cwd(), preferDe
         const jobId = decodeURIComponent(cancelMatch[1]);
         const cancelled = cancelRunningJob(jobId);
         sendJson(res, cancelled ? 200 : 404, { cancelled, jobId });
+        return;
+      }
+
+      if (method === 'POST' && path === '/api/shutdown') {
+        if (!allowShutdown) {
+          sendJson(res, 403, { error: 'Shutdown endpoint disabled.' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, message: 'Shutting down Control Center...' });
+        setTimeout(() => {
+          killAllActiveChildren();
+          server.close(() => process.exit(0));
+        }, 150);
         return;
       }
 
@@ -287,7 +484,11 @@ if (isMain) {
   const hasExplicitCwd = cwdArgIdx !== -1 && Boolean(process.argv[cwdArgIdx + 1]);
   const defaultCwd = hasExplicitCwd ? process.argv[cwdArgIdx + 1] : process.cwd();
 
-  const server = createControlCenterServer({ defaultCwd, preferDefaultCwd: hasExplicitCwd });
+  const server = createControlCenterServer({
+    defaultCwd,
+    preferDefaultCwd: hasExplicitCwd,
+    allowShutdown: true,
+  });
   server.listen(port, '127.0.0.1', () => {
     const addr = server.address();
     const actualPort = typeof addr === 'object' && addr ? addr.port : port;

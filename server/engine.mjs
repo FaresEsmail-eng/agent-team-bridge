@@ -25,7 +25,7 @@ import {
   getGitSnapshot,
 } from './git-audit.mjs';
 
-export const BRIDGE_VERSION = '2.0.0';
+export const BRIDGE_VERSION = '2.1.0';
 export const engineEvents = new EventEmitter();
 export const activeChildren = new Set();
 const runningJobs = new Map();

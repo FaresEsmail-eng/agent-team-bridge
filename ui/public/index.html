@@ -21,22 +21,26 @@
     </div>
 
     <form class="workspace-form" id="workspaceForm">
+      <button type="button" class="btn btn-secondary" id="browseProjectBtn" title="Browse and open a project folder">📁 Open Project</button>
       <label class="sr-only" for="workspaceInput">Project Workspace Path</label>
       <input
         id="workspaceInput"
         class="input workspace-input"
         type="text"
         list="recentWorkspaces"
-        placeholder="Paste absolute project folder path (e.g. C:\Users\...\my-project)"
+        placeholder="Select or paste project folder path..."
         autocomplete="off"
       />
       <datalist id="recentWorkspaces"></datalist>
-      <button type="submit" class="btn btn-primary">Open</button>
+      <button type="submit" class="btn btn-primary">Load</button>
     </form>
 
     <div class="topbar-meta">
       <span class="pill pill-git" id="gitBadge">No workspace</span>
-      <button type="button" class="btn btn-ghost" id="refreshBtn" title="Refresh workspace and adapters">↻ Refresh</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="openExplorerBtn" title="Open workspace in File Explorer">Explorer</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="openTerminalBtn" title="Open PowerShell in workspace">Terminal</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="refreshBtn" title="Refresh workspace and adapters">↻</button>
+      <button type="button" class="btn btn-ghost btn-sm hidden" id="shutdownBtn" title="Stop Control Center server">⏻</button>
     </div>
   </header>
 
@@ -57,7 +61,7 @@
       <nav class="tabs" role="tablist">
         <button type="button" class="tab active" data-tab="board">Kanban Board <span class="count" id="taskCount">0</span></button>
         <button type="button" class="tab" data-tab="chat">Team Chat &amp; Transcript <span class="count" id="transcriptCount">0</span></button>
-        <button type="button" class="tab" data-tab="diff">Git Diff <span class="count" id="diffCount">0</span></button>
+        <button type="button" class="tab" data-tab="diff">Git Diff &amp; Files <span class="count" id="diffCount">0</span></button>
       </nav>
 
       <!-- TAB 1: KANBAN BOARD -->
@@ -71,6 +75,17 @@
             <button type="button" class="btn btn-secondary" id="savePlanBtn">Save Plan</button>
             <button type="button" class="btn btn-primary" id="newTaskBtn">+ New Task</button>
           </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="owner-filters" id="ownerFilters">
+            <button type="button" class="filter-pill active" data-owner-filter="all">All</button>
+            <button type="button" class="filter-pill" data-owner-filter="agy">Antigravity</button>
+            <button type="button" class="filter-pill" data-owner-filter="codex">Codex</button>
+            <button type="button" class="filter-pill" data-owner-filter="claude">Claude</button>
+            <button type="button" class="filter-pill" data-owner-filter="opencode">OpenCode</button>
+          </div>
+          <input id="taskSearchInput" class="input search-input" type="search" placeholder="Filter tasks by title, ID, or file..." />
         </div>
 
         <div class="kanban" id="kanbanBoard">
@@ -95,6 +110,10 @@
 
       <!-- TAB 2: TEAM CHAT & TRANSCRIPT -->
       <section class="panel" id="tab-chat">
+        <div class="chat-toolbar">
+          <input id="transcriptSearchInput" class="input search-input" type="search" placeholder="Search transcript messages..." />
+          <button type="button" class="btn btn-xs btn-ghost" id="clearTranscriptBtn">Clear Log</button>
+        </div>
         <div class="transcript-feed" id="transcriptFeed">
           <div class="empty-hint">No agent messages yet in this workspace. Run a task or send a direct message below.</div>
         </div>
@@ -131,11 +150,20 @@
         </form>
       </section>
 
-      <!-- TAB 3: GIT DIFF -->
+      <!-- TAB 3: GIT DIFF & FILE PREVIEW -->
       <section class="panel" id="tab-diff">
         <div class="diff-layout">
-          <div class="diff-files" id="diffFiles"></div>
-          <pre class="diff-code" id="diffCode">No uncommitted Git diff in this workspace.</pre>
+          <div class="diff-sidebar">
+            <div class="diff-sidebar-head">
+              <span>Changed &amp; Untracked Files</span>
+              <button type="button" class="btn btn-xs btn-ghost" id="showFullDiffBtn">Full Diff</button>
+            </div>
+            <div class="diff-files" id="diffFiles"></div>
+          </div>
+          <div class="diff-viewer-wrap">
+            <div class="diff-viewer-head" id="diffViewerHead">Unified Git Diff</div>
+            <pre class="diff-code" id="diffCode">No uncommitted Git diff in this workspace.</pre>
+          </div>
         </div>
       </section>
     </main>
@@ -227,8 +255,11 @@
           </label>
         </div>
         <label class="field">
-          <span>Model Override (optional — defaults to agent card selection)</span>
-          <select id="aModel" class="input"></select>
+          <span id="aModelLabel">Model Override (optional — defaults to agent card selection)</span>
+          <div class="model-picker-stack">
+            <input id="aModelSearch" class="input input-sm" type="search" placeholder="Search models (e.g. deepseek, free, gemini, astra)..." />
+            <select id="aModel" class="input"></select>
+          </div>
         </label>
         <label class="field">
           <span id="aPromptLabel">Instructions</span>

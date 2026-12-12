@@ -127,7 +127,6 @@ function discoverOpenCodeModels(resolved) {
         .split(/\r?\n/)
         .map(s => s.trim())
         .filter(s => s && s.includes('/') && !s.startsWith('#'))
-        .slice(0, 60)
         .map(id => ({ id, label: id }));
       cachedModels = list;
       cachedModelsAt = Date.now();

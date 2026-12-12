@@ -6,13 +6,16 @@
 
 ---
 
-## Highlights (v2.0.0)
+## Highlights (v2.1.0)
 
+- **One-Click Windows Desktop Shortcut (`scripts/create-desktop-shortcut.ps1`)**:
+  - Creates an **Agent Team Bridge** icon on your Desktop that launches the local Control Center silently (with no PowerShell window flash) and reuses the server if already running.
 - **Standalone Local Web Control Center (`npm run ui` → `http://127.0.0.1:4310`)**:
-  - **Available Agents & Models Sidebar:** Live CLI readiness scan + discovered model dropdowns (`agy models`, `opencode models`, Codex config default, Claude aliases) and one-click session resume copy.
-  - **Interactive 4-Column Kanban Board:** Create/edit goals, shared contracts, split tasks, owned files, and dependencies (`Pending` → `In Progress` → `Review` → `Done`) with one-click **Run**, **Review** (by a different agent), and **Hand Off** buttons.
-  - **Live Team Chat & Transcript:** Real-time SSE updates showing `.ai-team/TRANSCRIPT.md` plus a direct composer to steer any agent on its persistent session.
-  - **Built-in Git Diff Viewer:** Inspect changed/untracked files and syntax-highlighted diffs before committing.
+  - **Native `📁 Open Project` Folder Picker + Quick Explorer & Terminal buttons:** Pick any local project folder right from the UI, jump into File Explorer or PowerShell in one click, and switch recent workspaces effortlessly.
+  - **Available Agents & Searchable Models Sidebar:** Live CLI readiness scan + **full model discovery** (`agy models`, Codex `~/.codex/models_cache.json`, all 360+ `opencode models`, Claude aliases) with **live per-tool model search** and persistent selection.
+  - **Interactive Drag-and-Drop 4-Column Kanban Board:** Filter tasks by owner or keyword, drag cards across `Pending` → `In Progress` → `Review` → `Done`, edit goals/contracts/owned files, and trigger **Run**, **Review** (by another agent), or **Hand Off** with one click.
+  - **Live Team Chat & Transcript:** Real-time SSE updates, search/expand/copy/clear controls, and a direct composer to steer any agent on its persistent session.
+  - **Git Diff & Untracked File Preview:** Click any changed or untracked file to inspect its contents directly, or view the full syntax-highlighted unified diff.
 - **4 Built-In Teammate Adapters:**
   - **`agy`** — Google Antigravity CLI (`agy --print`, Auto mode, live `agy models`, persistent `--conversation` resume).
   - **`codex`** — OpenAI Codex CLI (ChatGPT subscription via `forced_login_method=chatgpt`, Windows `WindowsApps` sandbox fix, `workspace-write` / `read-only` sandboxes, persistent `exec resume`).
@@ -54,14 +57,16 @@ agent-team-bridge/
 
 ## Quick Start
 
-### 1. Launch the Local Control Center UI
+### 1. Create a Desktop Icon (Windows — Recommended)
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\create-desktop-shortcut.ps1
+```
+Then simply double-click **Agent Team Bridge** on your Desktop anytime—no terminal commands needed.
+
+Or launch manually from the terminal:
 ```powershell
 npm run ui
 # Then open http://127.0.0.1:4310
-```
-Or launch and open your browser automatically on Windows:
-```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\start-ui.ps1 -Cwd "C:\path\to\your\project"
 ```
 
 ### 2. Install as an Antigravity MCP Plugin

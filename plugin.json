@@ -1,7 +1,7 @@
 {
   "name": "agent-team-bridge",
   "displayName": "Agent Team Bridge",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Multi-AI engineering team MCP bridge & local Control Center UI: split tasks with shared Kanban/file-ownership boards, send direct agent-to-agent handoffs, and run mutual peer reviews across Google Antigravity (agy), OpenAI Codex, Claude Code, and OpenCode.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

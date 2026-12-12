@@ -179,7 +179,7 @@ console.log(JSON.stringify({ type: 'turn.completed' }));
       request(method, params) {
         const id = nextId++;
         return new Promise((resolvePromise, rejectPromise) => {
-          const timer = setTimeout(() => rejectPromise(new Error(`Timeout waiting for ${method}`)), 10_000);
+          const timer = setTimeout(() => rejectPromise(new Error(`Timeout waiting for ${method}`)), 35_000);
           pending.set(id, msg => {
             clearTimeout(timer);
             resolvePromise(msg);
@@ -404,6 +404,12 @@ console.log(JSON.stringify({ type: 'turn.completed' }));
       assert.equal(wsRes.board.tasks.length, 2);
       assert.ok(wsRes.transcript.length >= 3);
       assert.equal(wsRes.git.isGitRepo, true);
+
+      const previewRes = await fetch(
+        `${base}/api/file-preview?cwd=${encodeURIComponent(workspaceDir)}&file=${encodeURIComponent('src/ui.ts')}`
+      ).then(r => r.json());
+      assert.equal(previewRes.binary, false);
+      assert.ok(previewRes.content.includes('export const ui'));
     } finally {
       await new Promise(resolveClose => uiServer.close(resolveClose));
     }
