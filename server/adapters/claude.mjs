@@ -268,6 +268,11 @@ export const claudeAdapter = {
       version,
       shellTool: shellToolName(),
       installHint: this.installHint,
+      models: [
+        { id: 'sonnet', label: 'Claude Sonnet (alias)' },
+        { id: 'opus', label: 'Claude Opus (alias)' },
+        { id: 'haiku', label: 'Claude Haiku (alias)' },
+      ],
     };
   },
 

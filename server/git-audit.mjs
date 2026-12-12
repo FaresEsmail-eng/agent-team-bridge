@@ -212,6 +212,12 @@ export function getGitSnapshot(cwd) {
     timeout: 5000,
   });
   if (status.status !== 0) return null;
+  const branch = spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 5000,
+  });
   const diffStat = spawnSync('git', ['diff', '--stat'], {
     cwd,
     encoding: 'utf8',
@@ -219,8 +225,44 @@ export function getGitSnapshot(cwd) {
     timeout: 5000,
   });
   return {
+    branch: branch.status === 0 ? (branch.stdout || '').trim() : null,
     statusShort: (status.stdout || '').trim(),
     diffStat: (diffStat.stdout || '').trim(),
+  };
+}
+
+export function getGitDetailedDiff(cwd) {
+  const snap = getGitSnapshot(cwd);
+  if (!snap) {
+    return { isGitRepo: false, branch: null, files: [], diff: '' };
+  }
+  const entries = gitStatusEntries(cwd) || [];
+  const diffRes = spawnSync('git', ['diff', '--no-color'], {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 10_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const cachedRes = spawnSync('git', ['diff', '--cached', '--no-color'], {
+    cwd,
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 10_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  const combined = [
+    cachedRes.stdout?.trim() ? `# Staged Changes\n${cachedRes.stdout.trim()}` : '',
+    diffRes.stdout?.trim() || '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  return {
+    isGitRepo: true,
+    branch: snap.branch,
+    files: entries.map(e => ({ status: e.status.trim() || '??', path: e.path })),
+    diff: combined.slice(0, 120_000),
   };
 }
 

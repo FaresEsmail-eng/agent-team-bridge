@@ -378,6 +378,36 @@ console.log(JSON.stringify({ type: 'turn.completed' }));
     assert.equal(board.tasks.find(t => t.id === 'T1').status, 'done');
     assert.equal(board.tasks.find(t => t.id === 'T2').status, 'done');
 
+    // 8. Test Control Center HTTP server endpoints (/api/health, /api/adapters, /api/workspace, /api/board, /)
+    const { createControlCenterServer } = await import(
+      `file:///${join(repoRoot, 'ui', 'server.mjs').replace(/\\/g, '/')}`
+    );
+    const uiServer = createControlCenterServer({ defaultCwd: workspaceDir, preferDefaultCwd: true, disablePrefs: true });
+    await new Promise(resolveListen => uiServer.listen(0, '127.0.0.1', resolveListen));
+    try {
+      const port = uiServer.address().port;
+      const base = `http://127.0.0.1:${port}`;
+
+      const htmlRes = await fetch(`${base}/`);
+      assert.equal(htmlRes.status, 200);
+      const htmlText = await htmlRes.text();
+      assert.ok(htmlText.includes('Agent Team Bridge'));
+
+      const healthRes = await fetch(`${base}/api/health`).then(r => r.json());
+      assert.equal(healthRes.ok, true);
+
+      const adaptersRes = await fetch(`${base}/api/adapters?models=0`).then(r => r.json());
+      const ids = adaptersRes.adapters.map(a => a.id).sort();
+      assert.deepEqual(ids, ['agy', 'claude', 'codex', 'opencode']);
+
+      const wsRes = await fetch(`${base}/api/workspace?cwd=${encodeURIComponent(workspaceDir)}`).then(r => r.json());
+      assert.equal(wsRes.board.tasks.length, 2);
+      assert.ok(wsRes.transcript.length >= 3);
+      assert.equal(wsRes.git.isGitRepo, true);
+    } finally {
+      await new Promise(resolveClose => uiServer.close(resolveClose));
+    }
+
     console.log('ALL_AGENT_TEAM_BRIDGE_TESTS_PASSED');
   } finally {
     client.close();

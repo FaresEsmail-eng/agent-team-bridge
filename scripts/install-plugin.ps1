@@ -15,6 +15,7 @@ $items = @(
   "LICENSE",
   "assets",
   "server",
+  "ui",
   "skills",
   "rules"
 )

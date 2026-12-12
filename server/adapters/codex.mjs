@@ -221,6 +221,7 @@ export const codexAdapter = {
   checkStatus() {
     const resolved = resolveCodexCommand();
     let version = null;
+    let configuredModel = null;
     if (resolved.found) {
       try {
         const spec = spawnSpecForResolved(resolved, ['--version']);
@@ -236,6 +237,24 @@ export const codexAdapter = {
       } catch {
         version = null;
       }
+      try {
+        const cfgPath = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'config.toml');
+        if (existsSync(cfgPath)) {
+          const m = readFileSync(cfgPath, 'utf8').match(/^\s*model\s*=\s*"([^"]+)"/m);
+          if (m) configuredModel = m[1];
+        }
+      } catch {
+        // Non-fatal.
+      }
+    }
+    const models = [];
+    if (configuredModel) {
+      models.push({ id: configuredModel, label: `${configuredModel} (default)` });
+    }
+    for (const fallback of ['gpt-5.4', 'gpt-5.3-codex', 'o3']) {
+      if (!models.some(x => x.id === fallback)) {
+        models.push({ id: fallback, label: fallback });
+      }
     }
     return {
       id: 'codex',
@@ -245,6 +264,7 @@ export const codexAdapter = {
       version,
       shellTool: this.shellToolName(),
       installHint: this.installHint,
+      models,
     };
   },
 

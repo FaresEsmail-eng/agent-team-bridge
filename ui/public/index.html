@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Team Bridge — Control Center</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <span class="dot dot-agy"></span>
+        <span class="dot dot-codex"></span>
+        <span class="dot dot-claude"></span>
+      </div>
+      <div>
+        <div class="brand-title">Agent Team Bridge</div>
+        <div class="brand-sub" id="versionLabel">Control Center</div>
+      </div>
+    </div>
+
+    <form class="workspace-form" id="workspaceForm">
+      <label class="sr-only" for="workspaceInput">Project Workspace Path</label>
+      <input
+        id="workspaceInput"
+        class="input workspace-input"
+        type="text"
+        list="recentWorkspaces"
+        placeholder="Paste absolute project folder path (e.g. C:\Users\...\my-project)"
+        autocomplete="off"
+      />
+      <datalist id="recentWorkspaces"></datalist>
+      <button type="submit" class="btn btn-primary">Open</button>
+    </form>
+
+    <div class="topbar-meta">
+      <span class="pill pill-git" id="gitBadge">No workspace</span>
+      <button type="button" class="btn btn-ghost" id="refreshBtn" title="Refresh workspace and adapters">↻ Refresh</button>
+    </div>
+  </header>
+
+  <div class="jobs-banner hidden" id="jobsBanner"></div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h2>Available Agents &amp; Models</h2>
+        <button type="button" class="btn btn-xs btn-ghost" id="reloadModelsBtn" title="Re-probe installed CLIs and models">Scan</button>
+      </div>
+      <div class="agents-list" id="agentsList">
+        <div class="empty-hint">Scanning installed AI CLIs...</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <nav class="tabs" role="tablist">
+        <button type="button" class="tab active" data-tab="board">Kanban Board <span class="count" id="taskCount">0</span></button>
+        <button type="button" class="tab" data-tab="chat">Team Chat &amp; Transcript <span class="count" id="transcriptCount">0</span></button>
+        <button type="button" class="tab" data-tab="diff">Git Diff <span class="count" id="diffCount">0</span></button>
+      </nav>
+
+      <!-- TAB 1: KANBAN BOARD -->
+      <section class="panel active" id="tab-board">
+        <div class="plan-bar">
+          <div class="plan-fields">
+            <input id="goalInput" class="input goal-input" type="text" placeholder="Project or feature goal shared by all agents..." />
+            <textarea id="contextInput" class="input context-input" rows="2" placeholder="Shared contracts, API shapes, conventions, or exact test commands (optional)..."></textarea>
+          </div>
+          <div class="plan-actions">
+            <button type="button" class="btn btn-secondary" id="savePlanBtn">Save Plan</button>
+            <button type="button" class="btn btn-primary" id="newTaskBtn">+ New Task</button>
+          </div>
+        </div>
+
+        <div class="kanban" id="kanbanBoard">
+          <div class="column" data-status="pending">
+            <div class="col-header"><span>Pending</span><span class="col-count" id="count-pending">0</span></div>
+            <div class="col-body" id="col-pending"></div>
+          </div>
+          <div class="column" data-status="in_progress">
+            <div class="col-header"><span>In Progress</span><span class="col-count" id="count-in_progress">0</span></div>
+            <div class="col-body" id="col-in_progress"></div>
+          </div>
+          <div class="column" data-status="review">
+            <div class="col-header"><span>In Review</span><span class="col-count" id="count-review">0</span></div>
+            <div class="col-body" id="col-review"></div>
+          </div>
+          <div class="column" data-status="done">
+            <div class="col-header"><span>Done</span><span class="col-count" id="count-done">0</span></div>
+            <div class="col-body" id="col-done"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: TEAM CHAT & TRANSCRIPT -->
+      <section class="panel" id="tab-chat">
+        <div class="transcript-feed" id="transcriptFeed">
+          <div class="empty-hint">No agent messages yet in this workspace. Run a task or send a direct message below.</div>
+        </div>
+        <form class="composer" id="chatForm">
+          <div class="composer-row">
+            <label class="field-inline">
+              <span>Agent</span>
+              <select id="chatTeammate" class="input select-sm"></select>
+            </label>
+            <label class="field-inline">
+              <span>Mode</span>
+              <select id="chatMode" class="input select-sm">
+                <option value="edit">Edit files</option>
+                <option value="discuss">Discuss (read-only)</option>
+                <option value="full">Full (edits + shell)</option>
+              </select>
+            </label>
+            <label class="field-inline">
+              <span>Effort</span>
+              <select id="chatEffort" class="input select-sm">
+                <option value="">Default</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="xhigh">XHigh</option>
+                <option value="max">Max</option>
+              </select>
+            </label>
+          </div>
+          <div class="composer-input-row">
+            <textarea id="chatMessage" class="input composer-textarea" rows="2" placeholder="Message a teammate directly on its active session (e.g. 'Task T1 is ready, update the UI to match')..."></textarea>
+            <button type="submit" class="btn btn-primary send-btn">Send</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- TAB 3: GIT DIFF -->
+      <section class="panel" id="tab-diff">
+        <div class="diff-layout">
+          <div class="diff-files" id="diffFiles"></div>
+          <pre class="diff-code" id="diffCode">No uncommitted Git diff in this workspace.</pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: CREATE / EDIT TASK -->
+  <div class="modal-backdrop hidden" id="taskModalBackdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="taskModalTitle">New Task</h3>
+        <button type="button" class="btn btn-xs btn-ghost" data-close-modal="taskModalBackdrop">✕</button>
+      </div>
+      <form id="taskModalForm" class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span>Task ID</span>
+            <input id="fTaskId" class="input" type="text" required placeholder="T1" />
+          </label>
+          <label class="field">
+            <span>Owner Agent</span>
+            <select id="fTaskOwner" class="input"></select>
+          </label>
+          <label class="field">
+            <span>Status</span>
+            <select id="fTaskStatus" class="input">
+              <option value="pending">Pending</option>
+              <option value="in_progress">In Progress</option>
+              <option value="review">In Review</option>
+              <option value="done">Done</option>
+              <option value="blocked">Blocked</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Title</span>
+          <input id="fTaskTitle" class="input" type="text" required placeholder="Implement user authentication API" />
+        </label>
+        <label class="field">
+          <span>Owned Files (comma-separated, prevents agent collisions)</span>
+          <input id="fTaskFiles" class="input" type="text" placeholder="src/api/auth.ts, tests/auth.test.ts" />
+        </label>
+        <label class="field">
+          <span>Depends On Task IDs (comma-separated, optional)</span>
+          <input id="fTaskDeps" class="input" type="text" placeholder="T1" />
+        </label>
+        <label class="field">
+          <span>Acceptance Criteria / Notes</span>
+          <textarea id="fTaskNotes" class="input" rows="3" placeholder="Exports, edge cases, verification command..."></textarea>
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="taskModalBackdrop">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Task</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: RUN / REVIEW / HANDOFF -->
+  <div class="modal-backdrop hidden" id="actionModalBackdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="actionModalTitle">Run Task</h3>
+        <button type="button" class="btn btn-xs btn-ghost" data-close-modal="actionModalBackdrop">✕</button>
+      </div>
+      <form id="actionModalForm" class="modal-body">
+        <div class="form-grid">
+          <label class="field">
+            <span>Agent</span>
+            <select id="aAgent" class="input"></select>
+          </label>
+          <label class="field" id="aModeWrap">
+            <span>Mode</span>
+            <select id="aMode" class="input">
+              <option value="edit">Edit files (no shell)</option>
+              <option value="full">Full (edits + shell)</option>
+              <option value="plan">Plan only (read-only)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Effort</span>
+            <select id="aEffort" class="input">
+              <option value="">Default</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="xhigh">XHigh</option>
+              <option value="max">Max</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Model Override (optional — defaults to agent card selection)</span>
+          <select id="aModel" class="input"></select>
+        </label>
+        <label class="field">
+          <span id="aPromptLabel">Instructions</span>
+          <textarea id="aPrompt" class="input" rows="5" required></textarea>
+        </label>
+        <label class="checkbox-field hidden" id="aFreshWrap">
+          <input type="checkbox" id="aFreshSession" />
+          <span>Start fresh reviewer session (unbiased eyes instead of resuming team session)</span>
+        </label>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="actionModalBackdrop">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="aSubmitBtn">Dispatch</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
