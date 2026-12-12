@@ -129,7 +129,6 @@ const meta = {
   strippedWindowsApps: !(process.env.PATH || '').toLowerCase().includes('windowsapps'),
   hasChatGptForced: args.some(a => a.includes('forced_login_method=chatgpt')),
   hasMcpDisabled: args.some(a => a.includes('mcp_servers={}')),
-  hasIgnoreUserConfig: args.includes('--ignore-user-config'),
   hasApprovalNever: args.some(a => a.includes('approval_policy=never')),
 };
 
@@ -353,7 +352,6 @@ console.log(JSON.stringify({ type: 'turn.completed' }));
     assert.equal(codexMeta1.strippedOpenAiKey, true);
     assert.equal(codexMeta1.hasChatGptForced, true);
     assert.equal(codexMeta1.hasMcpDisabled, true);
-    assert.equal(codexMeta1.hasIgnoreUserConfig, true);
     assert.equal(codexMeta1.hasApprovalNever, true);
     if (isWin) assert.equal(codexMeta1.strippedWindowsApps, true);
     assert.ok(codexAssignText.includes('src/codex-worker.ts'), codexAssignText);

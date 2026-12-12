@@ -286,9 +286,12 @@ export const codexAdapter = {
       cliArgs.push('-s', sandbox, 'resume', sessionId);
     }
 
-    cliArgs.push('--ignore-user-config', '--json', '-o', lastMessagePath, '--skip-git-repo-check');
+    if (process.env.AGENT_TEAM_CODEX_IGNORE_CONFIG === '1') {
+      cliArgs.push('--ignore-user-config');
+    }
+    cliArgs.push('--json', '-o', lastMessagePath, '--skip-git-repo-check');
     if (!sessionId) {
-      cliArgs.push('-s', sandbox);
+      cliArgs.push('-C', cwd, '-s', sandbox);
     }
 
     if (model && typeof model === 'string' && model.trim()) {
