@@ -1,0 +1,12 @@
+{
+  "name": "agent-team-bridge",
+  "displayName": "Agent Team Bridge",
+  "version": "1.2.0",
+  "description": "Multi-AI engineering team MCP bridge: split tasks with shared file-ownership boards, send direct agent-to-agent handoffs, and run mutual peer code reviews across AI coding CLIs (Claude Code today; extensible to Codex, OpenCode, and more).",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Check team_status to see which teammate AI CLIs are ready on my PC",
+    "Split this feature across our AI team and coordinate handoffs directly",
+    "Run a mutual peer code review across our current changes and fix findings together"
+  ]
+}
